@@ -121,7 +121,6 @@ We can clearly identify that we have mainly Key operations.
 NSPAccessLogs
 | where TimeGenerated > ago(24h)
 | where TrafficType == "Intra-Perimeter"
-//| project TimeGenerated, OperationName, Category, ServiceResourceId, DestinationResourceId
 | summarize count() by OperationName
 
 ```
@@ -162,9 +161,224 @@ NSPAccessLogs
 
 ![illustration10](/assets/nsp/nsp010.png)
 
+Let's switch to Enforced mode.
+
+![illustration11](/assets/nsp/nsp011.png)
+
+I tried to access both the key vault and the storage account.
+
+The upload failed on the storage, and the list object is not working anymore, as expected.
+
+![illustration12](/assets/nsp/nsp012.png)
+
+![illustration13](/assets/nsp/nsp013.png)
+
+Let's have a look at the logs.
+
+```bash
+
+NSPAccessLogs
+| summarize count() by MatchedRule
+
+```
+
+We have new hits onb new rules.
+
+![illustration14](/assets/nsp/nsp014.png)
+
+Looking into the deny rules, we can see traffic originating from outside the perimeter is now blocked, again as expected.
+
+![illustration15](/assets/nsp/nsp015.png)
+
+![illustration16](/assets/nsp/nsp016.png)
+
+Internal perimeter traffic is still allowed, even if we can find a few deny hits originating from the storage account to the key vault.
+
+![illustration17](/assets/nsp/nsp017.png)
+
+While it may feel strange, the matched rule is somehow clear. A `DenyIfNotPerimeterAccess` seems to indicate that the traffic is denied if not originating from the perimeter. Lookin further in the log entry, we can see that the storage attempts to access the key vault through its public fqdn. Also, the message is not that clear since we have `Nsp outbound evaluation was attempted, and this attempt may or may not be denied by KV` as a `ResultDescription`.
+
+Now, if we want to correlate those events with the logs on the key vault, we can try the following requests.
+
+```bash
+
+AZKVAuditLogs 
+| where TimeGenerated > ago(1h)
+| summarize count() by CallerIpAddress
+
+```
+
+```bash
+
+AZKVAuditLogs 
+| where TimeGenerated > ago(1h)
+| where CallerIpAddress == "<source_ip>"
+
+```
+
+We can find traffic originating from the storage account.
+
+![illustration18](/assets/nsp/nsp018.png)
+
+![illustration19](/assets/nsp/nsp019.png)
+
+Ok fine, but now I would like to get access to my resources, so I'll add access rules.
+
 ### 2.3. Adding access rules
 
+So let's summarize again.
+
+Inside the perimeter, everything is allowed. In Learning mode, everything is allowed, but once we move to Enforced, we need to work on the flows that should be allowed.
+
+For that we can use access rules. 
+
+Those rules can be used to define inbound or outbound traffic.
+
+We saw in the first section that inbound rules can define traffic based on IPs, Service tags or subscriptions.
+We'll start with an IP based access rule
+
+![illustration20](/assets/nsp/nsp020.png)
+
+```bash
+
+NSPAccessLogs
+| where TimeGenerated > ago(30m)
+| where TrafficType != "Intra-Perimeter"
+| where ResultDirection contains "Inbound"
+| where MatchedRule contains "myip"
+
+```
+
+![illustration21](/assets/nsp/nsp021.png)
+
+Ok. Now let's consider An Azure SQL server that need to access the Key Vault. This server is not associated to the perimeter, for some reason.
+In `Enforced` mode, we need to managed its access through another access rule.
+
+![illustration22](/assets/nsp/nsp022.png)
+
+To get started, we'll create an inbound access rule that allow the service tag `sql`
+
+![illustration23](/assets/nsp/nsp023.png)
+
+If the server is configured with TDE, we should see some traffic on the NSP.
+
+```bash
+
+NSPAccessLogs
+| where TimeGenerated > ago(30m)
+| where TrafficType != "Intra-Perimeter"
+| where ResultDirection contains "Inbound"
+| where MatchedRule contains "sql"
+
+```
+
+![illustration24](/assets/nsp/nsp024.png)
+
+We could move further and associate the SQL servr to its own NSP. Then we should add another outboud rule on this NSP to allow access to the Key Vault.
+
+Let's do this.
+
+![illustration25](/assets/nsp/nsp025.png)
+
+![illustration26](/assets/nsp/nsp026.png)
+
+![illustration27](/assets/nsp/nsp027.png)
+
+As long as the resource is associated to the NSP in Learning mode, we will see the outbound traffic allowed with  a default rule.
+
+```bash
+
+NSPAccessLogs
+| where TimeGenerated > ago(30m)
+| where TrafficType != "Intra-Perimeter"
+| where ResultDirection contains "Outbound"
+
+```
+
+![illustration28](/assets/nsp/nsp028.png)
+
+We can see that the rule allow an fqdn corresponding to the key vault domain, so we can add the proper outbound access rule.
+
+![illustration29](/assets/nsp/nsp029.png)
+
+Once the mode is changed to  `Restricted`, we should see the same flows, but with a different matched rule.
+
+![illustration30](/assets/nsp/nsp030.png)
+
+
+Now, while the outbound rule is quite granular, the one on the NSP to which the key vault is associated that allows sql access is way too wide.
+So let's see if there is a possibility to change that.
+
+
 ### 2.4. Linked NSPs
+
+The idea is to work in a way that is similar to the intra perimeter traffic, which is allowed.
+
+There are chances that we may have more than one NSP (mmore on that in the next part), so could we allow traffic between NSP?
+
+The answer is yes (surprised? &#128539;)
+
+To achieve this, somehow as for the peering between vnets, we will use a (currently preview) feature called the NSP link.
+
+As the name implies, we create a link between NSPs and the traffic between those is considered Intra-NSP, as we said, like for peered vnet.
+
+![illustration31](/assets/nsp/nsp031.png)
+
+
+Because it's in preview, we need to check a little more thoroughly the documentation, and we can find in the ARM documentation the reference that we are looking for.
+
+```go
+
+resource "azapi_resource" "NspLink" {
+  for_each  = local.NspLinkEnabledInstances
+  type      = "Microsoft.Network/networkSecurityPerimeters/links@2026-03-01"
+  name      = "nsp-link-${each.key}"
+  parent_id = azurerm_network_security_perimeter.SecurityPerimeterKvSta[each.key].id
+  body = {
+    properties = {
+      autoApprovedRemotePerimeterResourceId = azurerm_network_security_perimeter.SecurityPerimeterSql[each.key].id
+      description                           = "Link between NSP KvSta and SQL perimeters"
+      localInboundProfiles = [
+        azurerm_network_security_perimeter_profile.SecurityPerimeterProfileKvSta[each.key].name
+      ]
+      remoteInboundProfiles = [
+        azurerm_network_security_perimeter_profile.SecurityPerimeterProfileSql[each.key].name
+      ]
+    }
+  }
+
+  depends_on = [
+    azurerm_network_security_perimeter_association.KvNspAssociation,
+    azurerm_network_security_perimeter_association.SqlNspAssociation,
+    azurerm_network_security_perimeter_association.StaNspAssociation,
+  ]
+}
+
+```
+
+Once we configured the link, we get automatically new rules on the linked NSPs.
+
+![illustration32](/assets/nsp/nsp032.png)
+
+![illustration33](/assets/nsp/nsp033.png)
+
+![illustration34](/assets/nsp/nsp034.png)
+
+![illustration35](/assets/nsp/nsp035.png)
+
+Using a query to check for cross NSP traffic, we can find see the access to the key vault from the sql server.
+
+```bash
+
+NSPAccessLogs
+| where TrafficType == "Cross-Perimeter"
+
+```
+
+![illustration36](/assets/nsp/nsp036.png)
+
+And that's it for the tests. Let's move on and discuss use case.
+
 
 ## 3. Reflecting on NSP use cases
 
