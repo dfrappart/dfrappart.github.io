@@ -1,0 +1,12 @@
+---
+layout: page
+title: 2027
+permalink: /2027/
+description: Posts in 2027
+---
+
+## Posts in 2026
+{% assign posts = site.posts | where_exp: "item", "item.year == 2027" %}
+{% for post in posts %}
+  [{{ post.title }}]({{ post.url | relative_url }}) - {{ post.date | date_to_string }}
+{% endfor %}
