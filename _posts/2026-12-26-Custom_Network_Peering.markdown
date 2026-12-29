@@ -477,10 +477,17 @@ For example, as per the schema below, we could peer only the subnet dedicated to
 
 ![illustration12](/assets/custompeering/custompeering012.png)
 
-![illustration12](/assets/custompeering/custompeering012.png)
+![illustration13](/assets/custompeering/custompeering013.png)
 
+There are a lot of security related scenario then, but none that allow to bypass Vnet range overlapping in IPv4.
+
+And what about Ipv6
 
 ## 3. IPv6 only peering
+
+Vnet can be configured with multiple network range, and that includes IPv6 ranges?
+
+There's one 
 
 ```bash
 
