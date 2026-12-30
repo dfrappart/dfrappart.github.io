@@ -481,13 +481,39 @@ For example, as per the schema below, we could peer only the subnet dedicated to
 
 There are a lot of security related scenario then, but none that allow to bypass Vnet range overlapping in IPv4.
 
-And what about Ipv6
+And what about Ipv6?
 
 ## 3. IPv6 only peering
 
-Vnet can be configured with multiple network range, and that includes IPv6 ranges?
+Soooooo IPv6 &#128517;
 
-There's one 
+To be honest, I've delayed learning about IPv6 for quite some time. Or rather, I did learn some stuff, and then, because it was not as urgent as we may have thought, I forgot.
+
+Today's article is not about IPv6, so we'll try to focus on what's necessary.
+
+Mostly, IT guys not working specifically in Network, or for a Carrier Network, do not come that often accross IPv6 topics.
+
+Azure (and most of the Cloud providers) follow this tendency, and we do not really need all that often IPv6.
+
+That being said, Vnets can be configured with multiple network range, including IPv6 ranges. 
+
+It is not possible to have Ipv6-only Vnet, only dual stack can be created.
+
+What we can do on the other hand is peer Vnets with overlapping IPv4 range 
+
+![illustration14](/assets/custompeering/vnetpeeringipv6.png)
+
+![illustration15](/assets/custompeering/ipv6vnetconfig.png)
+
+Once the peering is configured.
+
+![illustration16](/assets/custompeering/ipv6peered001.png)
+
+![illustration17](/assets/custompeering/ipv6peered002.png)
+
+
+We get as before an additional route with the IPv6 range
+
 
 ```bash
 
@@ -499,32 +525,14 @@ Source    State    Address Prefix       Next Hop Type    Next Hop IP
 --------  -------  -------------------  ---------------  -------------
 Default   Active   172.21.5.0/24        VnetLocal
 Default   Active   0.0.0.0/0            Internet
-Default   Active   10.0.0.0/8           None
-Default   Active   127.0.0.0/8          None
-Default   Active   100.64.0.0/10        None
-Default   Active   172.16.0.0/12        None
-Default   Active   25.176.0.0/13        None
-Default   Active   25.152.0.0/14        None
-Default   Active   25.184.0.0/14        None
-Default   Active   25.4.0.0/14          None
-Default   Active   25.148.0.0/15        None
-Default   Active   198.18.0.0/15        None
-Default   Active   25.150.0.0/16        None
-Default   Active   25.156.0.0/16        None
-Default   Active   25.159.0.0/16        None
-Default   Active   40.109.0.0/16        None
-Default   Active   192.168.0.0/16       None
-Default   Active   104.147.0.0/16       None
-Default   Active   157.59.0.0/16        None
-Default   Active   40.108.0.0/17        None
-Default   Active   104.146.0.0/17       None
-Default   Active   23.103.0.0/18        None
-Default   Active   20.35.252.0/22       None
+=======================truncated=======================
 Default   Active   fd00:d451:ce18::/48  VnetLocal
 Default   Active   fd00:95a6:4df::/48   VNetPeering
 Default   Active   ::/0                 Internet
 
 ```
+
+And the `VirtualNetwork` extension
 
 ```bash
 
@@ -540,7 +548,40 @@ Default   Active   ::/0                 Internet
 ]
 
 ```
+
+To ease the manipulation of connected VMs, we added a private DNS zone link with automated registering.
+
+![illustration18](/assets/custompeering/internaldnsvnetlinks.png)
+
+![illustration19](/assets/custompeering/internaldnsautoregisteredrecords.png)
+
+Which allows us to use the hostname when testing connectivity between peered Vnets.
+
+![illustration20](/assets/custompeering/pingipv6.png)
+
+![illustration21](/assets/custompeering/pingipv6output.png)
+
+So IPv6-only peering does the expected job.
+
+But, because, there's still buts in this case &#128527;.
+
+IPv6-only peering is probably one of the only IPv6-only feature available. Everything else is dual stack.
+Also, many Azure service are not yet IPv6 ready, including VWAN, Azure Firewall among other thing. This is probably coming soon since there is already a parameter for IPv6 peering only.
+
+![illustration22](/assets/custompeering/ipv6vhubnetworkconnection.png)
+
+Okj let's wrap and finish this 2026 year ^^
+
+
 ## 4. Summary
 
+We had a look at the Vnet peering features that are out there, from the not so well known paramters that impact the NSG rules, the granular subnet peering, and the IPv6 only peering.
 
+It's interesting to see that even for such a well known feature, we still have things to consider, from an architecture and security point of view.
+
+Also, specifically for the IPv6 part, we can see that the product is still evolving, and that's also probably due to the slow adoption of IPv6 anywhere (except for the ISP, but well...).
+
+From my perspective, I would like to see all the granularity available with Vnet peering being ported to VWAN/Vhub network connection (which is just a peering to a manage Vnet anyway &#x1F937;&#x1F3FB;&#x200D;&#x2642;&#xFE0F;)
+
+That being said, I'm finished, so until next year &#128526;.
 
